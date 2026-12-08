@@ -856,6 +856,8 @@ class VacuumView extends DeviceView {
   private robot = new THREE.Group();
   private trail?: THREE.Line;
   private trailCount = -1;
+  /** Attributs de la carte du robot déjà tracés (l'objet change à chaque mise à jour de HA). */
+  private trailAttrs?: unknown;
   private led = std(0x333333, { emissive: 0x000000, emissiveIntensity: 2.5 });
   private dock = new THREE.Vector3();
   private area = new THREE.Box2();
@@ -917,7 +919,11 @@ class VacuumView extends DeviceView {
     const pos = xy(a?.vacuum_position);
     const charger = xy(a?.charger);
     if (!pos || !charger) return undefined;
-    this.updateTrail(a?.path, charger);
+    // Appelé à chaque image : le trajet n'est relu que si la carte a changé.
+    if (a !== this.trailAttrs) {
+      this.trailAttrs = a;
+      this.updateTrail(a?.path, charger);
+    }
     return this.toLocal(pos, charger);
   }
 

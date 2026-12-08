@@ -425,10 +425,6 @@ export class DevicePanel {
         // Clavier (Entrée/Espace) : pas de pointerdown, on décale ici.
         if ((ev as MouseEvent).detail === 0) this.nudge(btn);
         break;
-      case "nudge":
-        // Clavier (Entrée/Espace) : pas de pointerdown, on décale ici.
-        if ((ev as MouseEvent).detail === 0) this.nudge(btn);
-        break;
       case "h-preset": {
         const h = Number(btn.dataset.h);
         if (Number.isFinite(h)) this.opts.onPlacement(this.cfg, "height", h, true);

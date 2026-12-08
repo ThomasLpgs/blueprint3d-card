@@ -496,7 +496,7 @@ export class PlanEditor {
     this.draw();
   }
 
-  private onUp(e: PointerEvent): void {
+  private onUp(_e: PointerEvent): void {
     const d = this.drag;
     this.drag = undefined;
     if (!d) return;
@@ -533,7 +533,6 @@ export class PlanEditor {
       this.draw();
       return;
     }
-    void e;
     this.renderProps();
     this.commit();
   }
@@ -655,7 +654,8 @@ export class PlanEditor {
     if (!s) return;
     if (s.kind === "room") {
       this.data.rooms.splice(s.index, 1);
-      const orphans = this.data.openings.filter((o) => !this.nearestEdge(o.x, o.y, 0.05));
+      // Seulement à cet étage : nearestEdge ne connaît pas les murs des autres.
+      const orphans = this.data.openings.filter((o) => this.on(o) && !this.nearestEdge(o.x, o.y, 0.05));
       for (const o of orphans) this.data.openings.splice(this.data.openings.indexOf(o), 1);
     }
     else if (s.kind === "furniture") this.data.furniture.splice(s.index, 1);
@@ -1186,7 +1186,7 @@ export class PlanEditor {
       g.strokeStyle = "#e08a3c";
       g.lineWidth = 1.5;
       // Battant en quart de cercle, ouvert du côté de la pièce la plus proche.
-      const inside = this.data.rooms.find((r) => !r.outdoor && o.x + (axis === "v" ? 0.1 : 0) > r.x && o.x + (axis === "v" ? 0.1 : 0) < r.x + r.w && o.y + (axis === "h" ? 0.1 : 0) > r.y && o.y + (axis === "h" ? 0.1 : 0) < r.y + r.d);
+      const inside = this.data.rooms.find((r) => !r.outdoor && this.on(r) && o.x + (axis === "v" ? 0.1 : 0) > r.x && o.x + (axis === "v" ? 0.1 : 0) < r.x + r.w && o.y + (axis === "h" ? 0.1 : 0) > r.y && o.y + (axis === "h" ? 0.1 : 0) < r.y + r.d);
       const s = inside ? 1 : -1;
       const w = half * 2 * this.scale;
       g.beginPath();

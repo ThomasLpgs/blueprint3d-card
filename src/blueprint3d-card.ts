@@ -25,7 +25,7 @@ import { toYaml } from "./yaml";
 const esc = (s: unknown) =>
   String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
-const VERSION = "0.2.1";
+const VERSION = "0.2.2";
 const WALL_MODES: WallMode[] = ["ghost", "cutaway", "low", "full"];
 const CLICK_SLOP = 6;
 const LONG_PRESS_MS = 550;
@@ -143,6 +143,7 @@ class Blueprint3DCard extends HTMLElement {
   private lastDeclutter = 0;
   /** Taille de chaque étiquette dépliée, mesurée quand elle l'était. */
   private labelSize = new WeakMap<HTMLElement, [number, number]>();
+  private htmlCache = new WeakMap<HTMLElement, string>();
 
   // ---------- API Lovelace ----------
 
@@ -210,6 +211,7 @@ class Blueprint3DCard extends HTMLElement {
     this.connected = true;
     clearTimeout(this.disposeTimer);
     if (!this.shadowRoot) this.buildDom();
+    if (this.editing) window.addEventListener("keydown", this.onUndoKey);
     if (!this.renderer && this.config) this.initThree();
     this.updateLoop();
   }
@@ -444,6 +446,16 @@ class Blueprint3DCard extends HTMLElement {
     }
   }
 
+  /**
+   * innerHTML seulement si le contenu change : HA rafraîchit les états en continu, et recréer
+   * un bouton entre l'appui et le relâchement faisait perdre le clic (tuiles, scènes).
+   */
+  private setHtml(el: HTMLElement, html: string): void {
+    if (this.htmlCache.get(el) === html) return;
+    this.htmlCache.set(el, html);
+    el.innerHTML = html;
+  }
+
   private refreshUi(): void {
     const root = this.shadowRoot!;
     const title = root.querySelector<HTMLElement>(".title")!;
@@ -593,7 +605,12 @@ class Blueprint3DCard extends HTMLElement {
     this.scene.add(this.house.group);
 
     // Récepteur d'ombres sous la maquette.
-    this.scene.getObjectByName("shadow-catcher")?.removeFromParent();
+    const old = this.scene.getObjectByName("shadow-catcher") as THREE.Mesh | undefined;
+    if (old) {
+      old.removeFromParent();
+      old.geometry.dispose();
+      (old.material as THREE.Material).dispose();
+    }
     const size = this.house.bounds.getSize(new THREE.Vector3());
     const center = this.house.bounds.getCenter(new THREE.Vector3());
     const catcher = new THREE.Mesh(
@@ -1110,6 +1127,13 @@ class Blueprint3DCard extends HTMLElement {
     this.refreshUi();
   }
 
+  /** L'étage affiché n'existe plus (étages retirés dans les réglages ou par un import) : retour au premier. */
+  private clampLevel(): void {
+    if (this.level < (this.config.levels?.length ?? 1)) return;
+    this.level = 0;
+    this.editor?.setLevel(0);
+  }
+
   private renderLevels(): void {
     const el = this.shadowRoot?.querySelector<HTMLElement>(".levels");
     if (!el) return;
@@ -1178,7 +1202,7 @@ class Blueprint3DCard extends HTMLElement {
     if (!el) return;
     const scenes = (this.config.scenes ?? []).filter((s) => this._hass?.states[s.entity]);
     el.hidden = this.editing || !scenes.length;
-    el.innerHTML = scenes
+    const html = scenes
       .map((s) => {
         const name = s.name ?? this._hass?.states[s.entity]?.attributes.friendly_name ?? s.entity;
         // Icône mdi:… choisie, sinon celle de l'entité dans HA, sinon devinée d'après le nom (pas d'emoji).
@@ -1187,6 +1211,7 @@ class Blueprint3DCard extends HTMLElement {
         return `<button class="scene" data-scene="${esc(s.entity)}">${ic}${esc(name)}</button>`;
       })
       .join("");
+    this.setHtml(el, html);
   }
 
   /** Recalcule tout ce qui dépend des états : pièces, portes, alertes, chaleur, personnes. */
@@ -1214,7 +1239,7 @@ class Blueprint3DCard extends HTMLElement {
     else {
       const g = heatGradient(this.heatMode);
       legend.hidden = false;
-      legend.innerHTML = `<span>${g.min}${g.unit}</span><span class="bar" style="background:${g.css}"></span><span>${g.max}${g.unit}</span>`;
+      this.setHtml(legend, `<span>${g.min}${g.unit}</span><span class="bar" style="background:${g.css}"></span><span>${g.max}${g.unit}</span>`);
     }
 
     // Portes et fenêtres : capteur relié, ou capteur d'ouverture posé à côté.
@@ -1242,7 +1267,7 @@ class Blueprint3DCard extends HTMLElement {
     }
     const alertEl = this.shadowRoot.querySelector<HTMLElement>(".alert")!;
     alertEl.hidden = !alerts.size;
-    alertEl.innerHTML = alerts.size ? `${icon("alert")}<span>${esc([...alerts].join(", "))} : ${esc(t("alert_open_ac"))}</span>` : "";
+    this.setHtml(alertEl, alerts.size ? `${icon("alert")}<span>${esc([...alerts].join(", "))} : ${esc(t("alert_open_ac"))}</span>` : "");
 
     // Météo sur les extérieurs
     const weatherId = this.config.weather_entity ?? Object.keys(hass?.states ?? {}).find((id) => id.startsWith("weather."));
@@ -1287,19 +1312,20 @@ class Blueprint3DCard extends HTMLElement {
     if (sensored) tiles.push({ icon: "door", label: t("stat_open"), value: `${opened} / ${sensored}`, cls: opened ? "warn" : "" });
     const statsEl = this.shadowRoot.querySelector<HTMLElement>(".stats")!;
     statsEl.hidden = !tiles.length;
-    statsEl.innerHTML = tiles
+    const statsHtml = tiles
       .map((s) => {
         const tag = s.heat ? "button" : "div";
         const cls = ["stat", `s-${s.icon}`, s.cls ?? "", s.heat && s.heat === this.heatMode ? "active" : ""].filter(Boolean).join(" ");
         return `<${tag} class="${cls}"${s.heat ? ` data-heat="${s.heat}"` : ""} title="${esc(s.title || s.label)}">${icon(s.icon)}<span class="st"><small>${esc(s.label)}</small><b>${esc(s.value)}</b></span></${tag}>`;
       })
       .join("");
+    this.setHtml(statsEl, statsHtml);
 
     // Personnes à la maison
     const personsEl = this.shadowRoot.querySelector<HTMLElement>(".persons")!;
     const persons = this.config.show_persons === false ? [] : Object.values(hass?.states ?? {}).filter((s) => s.entity_id.startsWith("person."));
     personsEl.hidden = !persons.length;
-    personsEl.innerHTML = persons
+    const personsHtml = persons
       .map((p) => {
         const name = String(p.attributes.friendly_name ?? p.entity_id.slice(7));
         const home = p.state === "home";
@@ -1310,6 +1336,7 @@ class Blueprint3DCard extends HTMLElement {
         }<span class="pname">${esc(name)}</span></span>`;
       })
       .join("");
+    this.setHtml(personsEl, personsHtml);
 
     this.roomPanel?.update(this.roomPanel.openFor ? this.roomStats.get(this.roomPanel.openFor) : undefined, hass ?? ({ states: {} } as HomeAssistant));
     this.renderScenes();
@@ -1368,8 +1395,8 @@ class Blueprint3DCard extends HTMLElement {
         power_entity: get("power_entity").value || undefined,
         weather_entity: get("weather_entity").value || undefined,
         quality: get("quality").value as CardConfig["quality"],
-        wall_height: Number(get("wall_height").value),
-        north: Number(get("north").value),
+        wall_height: get("wall_height").value === "" ? undefined : Number(get("wall_height").value),
+        north: Number(get("north").value) || undefined,
         show_persons: get("show_persons").checked ? undefined : false,
         levels: modal
           .querySelector<HTMLTextAreaElement>('[data-k="levels"]')!
@@ -1393,6 +1420,7 @@ class Blueprint3DCard extends HTMLElement {
       const { config: clean } = sanitizeConfig(next);
       // Les tableaux (pièces, appareils…) restent ceux en cours d'édition.
       this.config = { ...clean, rooms: this.config.rooms, openings: this.config.openings, furniture: this.config.furniture };
+      this.clampLevel();
       modal.remove();
       if (qualityChanged && this.renderer) {
         this.disposeThree();
@@ -1701,6 +1729,11 @@ class Blueprint3DCard extends HTMLElement {
         ...(d.type && (!d.entity || d.type !== kindOf({ entity: d.entity })) ? { type: d.type } : {}),
       })),
       background: this.config.background,
+      // Repris de la config courante (un import peut les avoir changés).
+      height: this.config.height,
+      sun_entity: this.config.sun_entity,
+      compact_labels: this.config.compact_labels,
+      max_labels: this.config.max_labels,
       scenes: this.config.scenes,
       power_entity: this.config.power_entity,
       weather_entity: this.config.weather_entity,
@@ -1711,7 +1744,7 @@ class Blueprint3DCard extends HTMLElement {
       north: this.config.north,
       show_persons: this.config.show_persons,
     };
-    for (const k of ["power_entity", "weather_entity", "title", "levels", "quality", "wall_height", "north", "show_persons"] as const) {
+    for (const k of ["height", "sun_entity", "compact_labels", "max_labels", "power_entity", "weather_entity", "title", "levels", "quality", "wall_height", "north", "show_persons"] as const) {
       if (out[k] === undefined) delete out[k];
     }
     if (!out.background) delete out.background;
@@ -1865,6 +1898,7 @@ class Blueprint3DCard extends HTMLElement {
     this.devices = clean.devices ?? [];
     this.usingDemoDevices = false;
     this.ensurePlanArrays();
+    this.clampLevel();
     this.placingEntity = undefined;
     this.placingItem = undefined;
     this.library.hide();

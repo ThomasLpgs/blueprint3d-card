@@ -1,4 +1,4 @@
-import { FURNITURE_TYPES, type SceneConfig, type CardConfig, type DeviceConfig, type FurnitureConfig, type OpeningConfig, type RoomConfig } from "./types";
+import { DEFAULT_HEIGHT, FURNITURE_TYPES, type SceneConfig, type CardConfig, type DeviceConfig, type FurnitureConfig, type OpeningConfig, type RoomConfig } from "./types";
 
 // Nettoyage de la config : une faute de frappe dans le YAML ne doit pas faire planter la carte,
 // et rien d'inattendu (types, tailles absurdes) ne doit arriver jusqu'au rendu.
@@ -110,7 +110,8 @@ export function sanitizeConfig(input: CardConfig): { config: CardConfig; warning
       }
       const out: DeviceConfig = { entity, position: [x, y] };
       if (typeof d.model === "string" && /^[a-z0-9_]{1,40}$/.test(d.model)) out.model = d.model;
-      if (typeof d.type === "string" && /^[a-z_]{1,20}$/.test(d.type)) out.type = d.type as DeviceConfig["type"];
+      // Type inconnu : ignoré (sinon pas de hauteur ni d'icône par défaut → objet invisible).
+      if (typeof d.type === "string" && Object.keys(DEFAULT_HEIGHT).includes(d.type)) out.type = d.type as DeviceConfig["type"];
       const h = num(d.height, 0, 6);
       if (h !== undefined) out.height = h;
       // Rotation ramenée entre -180° et 180°.

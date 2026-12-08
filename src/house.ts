@@ -102,7 +102,7 @@ export class House {
   private pieces: WallPiece[] = [];
   private lines: Line[] = [];
   private floors = new Map<string, RoomFloor[]>();
-  private roomLabels = new Map<string, { el: HTMLElement; name: string }>();
+  private roomLabels = new Map<string, { el: HTMLElement; name: string; sig?: string }>();
   private glow = new Map<string, number>();
   private wallMat = new THREE.MeshStandardMaterial({ color: 0xefe9e0, roughness: 0.95 });
   private trimMat = new THREE.MeshStandardMaterial({ color: 0xfbfaf7, roughness: 0.5 });
@@ -254,6 +254,10 @@ export class House {
   setRoomInfo(name: string, info: { icon: IconName; text: string }[]): void {
     const l = this.roomLabels.get(name);
     if (!l) return;
+    // Appelé à chaque changement d'état de HA : on ne touche au DOM que si le texte change.
+    const sig = info.map((i) => `${i.icon}:${i.text}`).join("|");
+    if (l.sig === sig) return;
+    l.sig = sig;
     const rn = document.createElement("span");
     rn.className = "rn";
     rn.textContent = l.name;
